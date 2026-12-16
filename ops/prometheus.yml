@@ -1,0 +1,9 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: fetcher
+    dns_sd_configs: [{ names: [fetcher], type: A, port: 9300 }]
+  - job_name: scheduler
+    static_configs: [{ targets: ["scheduler:9301"] }]
+  - job_name: alerts
+    static_configs: [{ targets: ["alerts:9302"] }]

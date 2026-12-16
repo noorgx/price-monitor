@@ -1,0 +1,3 @@
+apiVersion: 1
+providers:
+  - { name: monitor, folder: Price monitor, type: file, options: { path: /var/lib/grafana/dashboards } }

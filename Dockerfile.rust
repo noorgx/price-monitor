@@ -1,0 +1,14 @@
+# Builds both Rust binaries (shop, fetcher). Runtime image has no TLS libraries: rustls with
+# bundled web roots.
+FROM rust:1-slim AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY shop shop
+COPY fetcher fetcher
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+    cargo build --release --locked && mkdir -p /out && cp target/release/shop target/release/fetcher /out/
+
+FROM debian:trixie-slim
+RUN useradd -r -u 10001 app
+COPY --from=build /out/ /usr/local/bin/
+USER app

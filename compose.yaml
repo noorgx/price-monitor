@@ -1,0 +1,115 @@
+name: price-monitor
+
+x-py: &py
+  build: { context: ., dockerfile: Dockerfile }
+  image: price-monitor-py
+  environment: &pyenv
+    DATABASE_URL: postgresql://monitor:monitor@db:5432/monitor
+    REDIS_URL: redis://redis:6379/0
+    SHOP_URL: http://shop:8092
+    WEBHOOK_URL: http://webhook-sink:8099/hook
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: monitor, POSTGRES_PASSWORD: monitor, POSTGRES_DB: monitor }
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=512MB", "-c", "synchronous_commit=off"]
+    ports: ["54480:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "monitor"], interval: 2s, retries: 30 }
+
+  redis:
+    image: redis:8.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["63800:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30 }
+
+  # S3-compatible archive for pages that failed to parse.
+  s3:
+    image: chainguard/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment: { MINIO_ROOT_USER: monitor, MINIO_ROOT_PASSWORD: monitor-local-only }
+    ports: ["9110:9000", "9111:9001"]
+    volumes: [s3data:/data]
+
+  migrate:
+    build: { context: ., dockerfile: Dockerfile }
+    image: price-monitor-py
+    environment:
+      DATABASE_URL: postgresql://monitor:monitor@db:5432/monitor
+      S3_ENDPOINT: http://s3:9000
+    command: ["sh", "-c", "python -m monitor.db && python scripts/make_bucket.py"]
+    depends_on: { db: { condition: service_healthy }, s3: { condition: service_started } }
+
+  shop:
+    build: { context: ., dockerfile: Dockerfile.rust }
+    image: price-monitor-rust
+    command: ["shop"]
+    environment: { SHOP_PRODUCTS: "50000", SHOP_TICK_SECONDS: "${SHOP_TICK:-120}", SHOP_CHANGE_PERCENT: "3" }
+    ports: ["8092:8092"]
+
+  fetcher:
+    image: price-monitor-rust
+    command: ["fetcher"]
+    environment:
+      DATABASE_URL: host=db user=monitor password=monitor dbname=monitor
+      REDIS_URL: redis://redis:6379
+      CONCURRENCY: "128"
+      SITE_RPS: ${SITE_RPS:-northgate:400,books:2}
+      S3_ENDPOINT: http://s3:9000
+      S3_BUCKET: raw-pages
+      S3_ACCESS_KEY: monitor
+      S3_SECRET_KEY: monitor-local-only
+      RUST_LOG: info
+    depends_on: { migrate: { condition: service_completed_successfully }, shop: { condition: service_started } }
+    restart: unless-stopped
+
+  scheduler:
+    <<: *py
+    command: ["python", "-m", "monitor.scheduler"]
+
+  alerts:
+    <<: *py
+    command: ["python", "-m", "monitor.alerts"]
+
+  # Discovery: the whole catalog every 30 minutes (registers new products).
+  discover:
+    <<: *py
+    command: ["sh", "-c", "while true; do scrapy crawl discover; sleep 1800; done"]
+
+  # JavaScript pages: drains the browser queue, exits when idle, starts again.
+  browser:
+    <<: *py
+    command: ["sh", "-c", "while true; do scrapy crawl browser; sleep 5; done"]
+
+  api:
+    <<: *py
+    command: ["uvicorn", "monitor.api:app", "--host", "0.0.0.0", "--port", "8021"]
+    ports: ["8021:8021"]
+
+  webhook-sink:
+    image: python:3.13-alpine
+    command: ["python", "/app/webhook_sink.py"]
+    volumes: ["./scripts:/app:ro"]
+    ports: ["8097:8099"]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes: ["./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9093:9090"]
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: monitor-local-only
+    volumes: ["./ops/grafana:/etc/grafana/provisioning:ro", "./ops/dashboards:/var/lib/grafana/dashboards:ro"]
+    ports: ["3302:3000"]
+
+volumes:
+  pgdata:
+  s3data:
