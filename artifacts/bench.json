@@ -1,0 +1,29 @@
+{
+ "pages_per_run": 20000,
+ "rust": [
+  {
+   "replicas": 1,
+   "pages": 19952,
+   "seconds": 5.4,
+   "pages_per_second": 3666
+  },
+  {
+   "replicas": 2,
+   "pages": 19939,
+   "seconds": 6.0,
+   "pages_per_second": 3313
+  },
+  {
+   "replicas": 4,
+   "pages": 19909,
+   "seconds": 4.5,
+   "pages_per_second": 4449
+  }
+ ],
+ "scrapy": {
+  "processes": 1,
+  "pages": 20000,
+  "seconds": 121.5,
+  "pages_per_second": 165
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "sampled_changes": 300,
+ "price_precision": 1.0,
+ "price_changes_checked": 174,
+ "stock_precision": 1.0,
+ "stock_changes_checked": 126,
+ "detection_delay_seconds": {
+  "p50": 233.8,
+  "p95": 745.2,
+  "mean": 278.4
+ },
+ "products_with_2_visits_checked": 150,
+ "shop_price_changes_between_visits": 70,
+ "seen_as_a_change": 64,
+ "missed_share": 0.0857,
+ "shop_tick_seconds": 120
+}

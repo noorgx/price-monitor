@@ -1,0 +1,36 @@
+{
+ "pass_1": {
+  "products": 50000,
+  "observed": 49986,
+  "seconds": 125.8,
+  "pages_per_second": 397,
+  "changes": {
+   "price": 5141,
+   "stock": 7181
+  }
+ },
+ "pass_2": {
+  "products": 50000,
+  "observed": 49989,
+  "seconds": 126.0,
+  "pages_per_second": 397,
+  "changes": {
+   "price": 669,
+   "stock": 5591
+  }
+ },
+ "changes_total": 33143,
+ "outbox": {
+  "sent": 33143
+ },
+ "webhooks": {
+  "deliveries": 33173,
+  "events": 33173,
+  "signatures_valid": 33173,
+  "by_type": {
+   "price.changed": 19719,
+   "crawl.unhealthy": 30,
+   "stock.changed": 13424
+  }
+ }
+}
