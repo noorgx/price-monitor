@@ -1,8 +1,12 @@
 # Price Monitor: distributed price and stock crawler with change alerts and health checks
 
-Showcase project (not client work). Watches 50,000 products, revisits each one on an adaptive schedule, detects every price and stock change in Postgres, sends each change as a signed webhook, and checks its own crawls with Spidermon-style monitors.
+Showcase project (not client work). Watches 50,000 products and sends each price or stock change as a signed webhook.
 
-Rust (tokio, reqwest, scraper, axum) · Scrapy + scrapy-redis + scrapy-playwright · Spidermon · PostgreSQL 17 · Redis · S3 (MinIO) · Prometheus + Grafana · FastAPI · React 19 + shadcn/ui · Terraform (AWS ECS Fargate, RDS, ElastiCache)
+- **Crawl:** Rust fetcher, 3,666 pages/s on one replica (Scrapy: 165).
+- **Schedule:** adaptive revisits per product, 1 minute to 6 hours.
+- **Detect:** every price and stock change found in Postgres, 100% match against the shop's truth.
+- **Alert:** HMAC-signed webhooks with retries and a dead state.
+- **Health:** Spidermon-style monitors check each crawl and raise `crawl.unhealthy`.
 
 ![Overview](docs/screenshots/1-overview.png)
 
@@ -38,11 +42,12 @@ Measured on one laptop with `docker compose` (13 services). Raw output: `artifac
 
 **Real site:** books.toscrape.com (a scraping sandbox), 5 listing pages at 2 req/s: 100 books, robots.txt checked, finished cleanly.
 
-**Health checks catch real problems.** The browser spider first read JavaScript pages at the load event, before the price arrived. Its run failed the "price on 98% of items" check (94.5%) and raised a `crawl.unhealthy` webhook. Waiting for the price element fixed it: 2,006 of 2,007 pages. The same rules run on the Rust fetcher every minute.
-
-**Fault drill:** with the shop told to break 10% of product layouts, the fetcher's next one-minute check failed with "price missing on 7.9% of pages (over 2%): layout change?". A `crawl.unhealthy` webhook went out, 3,049 broken pages went to S3 for debugging, and no price change was invented from a broken page.
-
 Tests: 9 Python (parsing, signing, `record_observations` and `claim_due` against Postgres), 12 Rust (catalog truth, parsing, backoff, pacer).
+
+## What testing found
+
+1. **Health checks caught a real problem.** The browser spider first read JavaScript pages at the load event, before the price arrived. Its run failed the "price on 98% of items" check (94.5%) and raised a `crawl.unhealthy` webhook. Waiting for the price element fixed it: 2,006 of 2,007 pages. The same rules run on the Rust fetcher every minute.
+2. **Fault drill:** with the shop told to break 10% of product layouts, the fetcher's next one-minute check failed with "price missing on 7.9% of pages (over 2%): layout change?". A `crawl.unhealthy` webhook went out, 3,049 broken pages went to S3 for debugging, and no price change was invented from a broken page.
 
 ## How it works
 
@@ -55,27 +60,9 @@ Tests: 9 Python (parsing, signing, `record_observations` and `claim_due` against
 5. **Alert worker** claims outbox rows with `SKIP LOCKED` and POSTs each change signed with HMAC-SHA256 over the timestamp and body. Failures retry with doubling backoff up to 6 times, then the row is marked dead.
 6. **Health:** Spidermon checks each Scrapy run (item count, 5xx under 5%, price on 98% of items, normal finish). The fetcher applies the same rules every minute. A failed run raises `crawl.unhealthy`. Prometheus scrapes the fetcher, scheduler and alert worker; Grafana shows pages/s, latency percentiles, queues and verdicts.
 
-## Screenshots
+Stack: Rust (tokio, reqwest, scraper, axum) · Scrapy + scrapy-redis + scrapy-playwright · Spidermon · PostgreSQL 17 · Redis · S3 (MinIO) · Prometheus + Grafana · FastAPI · React 19 + shadcn/ui · Terraform (AWS ECS Fargate, RDS, ElastiCache)
 
-| | |
-|---|---|
-| ![Overview](docs/screenshots/1-overview.png) | ![Product history](docs/screenshots/2-product.png) |
-| ![Crawl runs](docs/screenshots/3-health.png) | ![Grafana](docs/screenshots/4-grafana.png) |
-| ![Fault drill](docs/screenshots/5-fault-drill.png) | |
-
-## Architecture
-
-Nine draw.io diagrams in `docs/diagrams/architecture.drawio` (PNG next to it):
-
-| | |
-|---|---|
-| ![Context](docs/diagrams/1-context.png) | ![Containers](docs/diagrams/2-containers.png) |
-| ![Deployment](docs/diagrams/3-deployment-aws.png) | ![Data flow](docs/diagrams/4-data-flow.png) |
-| ![Sequence](docs/diagrams/5-sequence.png) | ![Use cases](docs/diagrams/6-use-cases.png) |
-| ![Modules](docs/diagrams/7-modules.png) | ![ERD](docs/diagrams/8-erd.png) |
-| ![State machines](docs/diagrams/9-state-machines.png) | |
-
-Decisions: `docs/adr/` (Rust fetcher plus Scrapy, change detection in Postgres, adaptive revisits, targets and politeness).
+Code layout:
 
 ```
 shop/      Rust test shop: 50,000 products, prices on a clock, faults on demand, /admin/truth
@@ -87,6 +74,30 @@ ops/       Prometheus config, Grafana datasources and dashboard
 deploy/    Terraform for AWS
 scripts/   smoke, score, bench, diagrams, webhook sink
 ```
+
+## Screenshots
+
+<!-- gallery:screenshots:start -->
+5 screenshots from local runs (showcase, not client data).
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/1-overview.png"><img src="docs/screenshots/1-overview.png" alt="Overview"></a><br><sub>Overview</sub></td><td width="50%" valign="top"><a href="docs/screenshots/2-product.png"><img src="docs/screenshots/2-product.png" alt="Product history"></a><br><sub>Product history</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/3-health.png"><img src="docs/screenshots/3-health.png" alt="Crawl runs"></a><br><sub>Crawl runs</sub></td><td width="50%" valign="top"><a href="docs/screenshots/4-grafana.png"><img src="docs/screenshots/4-grafana.png" alt="Grafana dashboard: Crawler health"></a><br><sub>Grafana dashboard: Crawler health</sub></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/screenshots/5-fault-drill.png"><img src="docs/screenshots/5-fault-drill.png" alt="Fault drill: 10% of product layouts broken, crawl.unhealthy raised"></a><br><sub>Fault drill: 10% of product layouts broken, crawl.unhealthy raised</sub></td></tr>
+</table>
+<!-- gallery:screenshots:end -->
+
+## Architecture
+
+<!-- gallery:architecture:start -->
+Nine draw.io diagrams; source in `docs/diagrams/architecture.drawio`. Click for full size.
+
+<table>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/1-context.png"><img src="docs/diagrams/1-context.png" alt="1. System context"></a><br><sub>1. System context</sub></td><td width="33%" valign="top"><a href="docs/diagrams/2-containers.png"><img src="docs/diagrams/2-containers.png" alt="2. Containers"></a><br><sub>2. Containers</sub></td><td width="33%" valign="top"><a href="docs/diagrams/3-deployment.png"><img src="docs/diagrams/3-deployment.png" alt="3. Deployment (AWS)"></a><br><sub>3. Deployment (AWS)</sub></td></tr>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/4-data-flow.png"><img src="docs/diagrams/4-data-flow.png" alt="4. Data flow"></a><br><sub>4. Data flow</sub></td><td width="33%" valign="top"><a href="docs/diagrams/5-sequence.png"><img src="docs/diagrams/5-sequence.png" alt="5. Sequence: a price change, with failures"></a><br><sub>5. Sequence: a price change, with failures</sub></td><td width="33%" valign="top"><a href="docs/diagrams/6-use-cases.png"><img src="docs/diagrams/6-use-cases.png" alt="6. Use cases"></a><br><sub>6. Use cases</sub></td></tr>
+<tr><td width="33%" valign="top"><a href="docs/diagrams/7-modules.png"><img src="docs/diagrams/7-modules.png" alt="7. Modules"></a><br><sub>7. Modules</sub></td><td width="33%" valign="top"><a href="docs/diagrams/8-data-model.png"><img src="docs/diagrams/8-data-model.png" alt="8. ERD"></a><br><sub>8. ERD</sub></td><td width="33%" valign="top"><a href="docs/diagrams/9-state-machines.png"><img src="docs/diagrams/9-state-machines.png" alt="9. State machines"></a><br><sub>9. State machines</sub></td></tr>
+</table>
+<!-- gallery:architecture:end -->
 
 ## Run it
 
@@ -100,7 +111,7 @@ cd web && npm ci && npm run dev       # http://localhost:5192
 Grafana: http://localhost:3302 (dashboard "Crawler health"). Fault drill:
 `curl -X POST localhost:8092/admin/faults -H 'content-type: application/json' -d '{"error_percent":0.5,"slow_percent":0.2,"broken_percent":10}'`.
 
-## Deploy
+## Cloud version
 
 `deploy/terraform`: VPC with private subnets and one NAT (a fixed egress IP that site owners can allowlist), ECS Fargate services (fetcher autoscaling 2 to 10 on CPU), EventBridge Scheduler for discovery, RDS PostgreSQL 17, ElastiCache Redis, an S3 bucket with 30-day expiry, an ALB with TLS, and CloudWatch alarms.
 
@@ -110,10 +121,14 @@ terraform apply -var image_py=<ecr>/pm-py:<tag> -var image_rust=<ecr>/pm-rust:<t
 
 Rough monthly cost, us-east-1 on-demand: about $330, mostly RDS Multi-AZ m7g.large (about $190), NAT (about $35 plus traffic), 2 fetcher tasks, ElastiCache and the ALB.
 
-## Todo (needs the owner)
+## Decisions
 
-- AWS account and an ACM certificate, then `terraform apply` (about $330 a month as sized; smaller instances fit a demo).
-- GitHub Actions billing, so CI runs (Rust, Python with Postgres, stack smoke, web, Terraform).
+<!-- gallery:decisions:start -->
+- [0001. Rust fetcher for volume, Scrapy for discovery and JavaScript pages](docs/adr/0001-rust-fetcher-and-scrapy.md)
+- [0002. Change detection inside one Postgres function](docs/adr/0002-change-detection-in-postgres.md)
+- [0003. Adaptive revisit intervals with leased claims](docs/adr/0003-adaptive-revisits.md)
+- [0004. What it crawls, and how politely](docs/adr/0004-targets-and-politeness.md)
+<!-- gallery:decisions:end -->
 
 ## Limits
 
@@ -121,3 +136,8 @@ Rough monthly cost, us-east-1 on-demand: about $330, mostly RDS Multi-AZ m7g.lar
 - Revisits are capped per site, so detection delay depends on how many products a site has and its rate cap.
 - No proxy rotation or anti-bot handling, on purpose (ADR 0004).
 - Replica scaling was not measurable on one laptop; on AWS the fetchers scale on CPU.
+
+## Todo (needs the owner)
+
+- AWS account and an ACM certificate, then `terraform apply` (about $330 a month as sized; smaller instances fit a demo).
+- GitHub Actions billing, so CI runs (Rust, Python with Postgres, stack smoke, web, Terraform).

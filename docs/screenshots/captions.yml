@@ -1,0 +1,5 @@
+1-overview.png: "Overview"
+2-product.png: "Product history"
+3-health.png: "Crawl runs"
+4-grafana.png: "Grafana dashboard: Crawler health"
+5-fault-drill.png: "Fault drill: 10% of product layouts broken, crawl.unhealthy raised"
